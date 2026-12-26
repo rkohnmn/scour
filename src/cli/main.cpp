@@ -419,8 +419,17 @@ RedactionTargets targets_from_options(const Options& options, int page_count) {
     targets.terms = options.all("term");
     targets.pii = options.has("pii");
     targets.paint = !options.has("no-boxes");
-    if (const std::optional<std::string> pages = options.value("pages"))
-        targets.pages = parse_pages(*pages, page_count);
+    if (const std::optional<std::string> pages = options.value("pages")) {
+        // parse_pages returns 0-based indices for split/rotate. RedactionTargets
+        // stores 1-based page numbers, and an empty list means "every page".
+        // Passing the 0-based values through skipped page 1 (`--pages 1`) and
+        // shifted every later page down by one; an out-of-range list became
+        // empty and silently redacted the whole document.
+        const std::vector<int> selected = parse_pages(*pages, page_count);
+        if (selected.empty()) usage_error("the page list selected no pages");
+        targets.pages.reserve(selected.size());
+        for (const int index : selected) targets.pages.push_back(index + 1);
+    }
 
     for (const std::string& spec : options.all("rect")) {
         const std::size_t colon = spec.find(':');
@@ -593,8 +602,10 @@ int command_scrub(const std::vector<std::string>& args) {
 int command_verify(const std::vector<std::string>& args) {
     const Options options = parse_options(args);
     if (options.has("help")) {
-        std::cout << "usage: scour verify <file.pdf> [--term TEXT]... [--pii] [--json]\n\n"
+        std::cout << "usage: scour verify <file.pdf> [--term TEXT]... [--pii] [--rect PAGE:X0,Y0,X1,Y1] [--json]\n\n"
                      "Re-extracts the document and reports whether any target still survives.\n"
+                     "At least one --term, --pii or --rect is required; with no targets the\n"
+                     "command would otherwise report CLEAN without checking anything.\n"
                      "Exits 1 when something is left, 0 when the text layer is clean.\n";
         return kExitClean;
     }
@@ -606,6 +617,8 @@ int command_verify(const std::vector<std::string>& args) {
                                       diagnostics);
     const int pages = page_count_of(document, diagnostics);
     const RedactionTargets targets = targets_from_options(options, pages);
+    if (targets.terms.empty() && !targets.pii && targets.rects.empty())
+        usage_error("verify needs at least one --term, --pii or --rect");
     RedactionReport report = verify_document(document, targets, diagnostics);
 
     if (options.has("json")) {

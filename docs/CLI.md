@@ -144,20 +144,20 @@ scour scrub scan.pdf -o scan.safe.pdf --rect 1:72,600,540,720
 ## `scour verify`
 
 ```text
-scour verify <file.pdf> [--term TEXT]... [--pii] [--pages LIST] [--json] [-p PASSWORD]
+scour verify <file.pdf> [--term TEXT]... [--pii] [--rect PAGE:X0,Y0,X1,Y1] [--json] [-p PASSWORD]
 ```
 
-Re-extracts the document and reports whether any target survives. This is the same check that `scrub` runs automatically, exposed as a standalone command so you can verify a file produced elsewhere.
+Re-extracts the document and reports whether any target survives. This is the same check that `scrub` runs automatically, exposed as a standalone command so you can verify a file produced elsewhere. At least one `--term`, `--pii` or `--rect` is required: with no targets the command exits `2` instead of reporting a vacuous clean result.
 
 | Option | Meaning |
 |---|---|
 | `--term TEXT` | literal, case-insensitive target; repeatable |
 | `--pii` | every detector |
-| `--pages LIST` | restrict verification to pages |
+| `--rect PAGE:X0,Y0,X1,Y1` | prove no non-whitespace glyph remains in a box |
 | `--json` | machine-readable result |
 | `-p`, `--password` | password |
 
-Exit `0` when clean, `1` when anything survives. A warning about unreliable fonts or image-only pages is printed; treat it as incomplete rather than clean.
+Exit `0` when clean, `1` when anything survives, `2` when no target was given. A warning about unreliable fonts or image-only pages is printed; treat it as incomplete rather than clean. Verification always scans every page: a leftover on an unmentioned page is still a leak.
 
 ```bash
 scour verify brief.safe.pdf --pii --term "Project Bluebird"
