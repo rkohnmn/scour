@@ -112,6 +112,34 @@ if ! cmp -s "$WORK/scrubbed.pdf" "$WORK/again.pdf"; then
     failures=$((failures + 1))
 fi
 
+# --pages is 1-based. Page 1 holds PROJECT BLUEBIRD; page 2 holds the SSN.
+expect_status 0 "scrub --pages 1 removes page 1 term" "$WORK/scrub-page1.txt" \
+    "$SCOUR" scrub "$WORK/contract-leak.pdf" -o "$WORK/scrub-page1.pdf" \
+    --term "PROJECT BLUEBIRD" --pages 1
+"$SCOUR" text "$WORK/scrub-page1.pdf" --page 1 >"$WORK/scrub-page1-text.txt" 2>&1
+missing "$WORK/scrub-page1-text.txt" "PROJECT BLUEBIRD" "page 1 term removed"
+
+expect_status 1 "scrub --pages 2 leaves page 1 term" "$WORK/scrub-page2.txt" \
+    "$SCOUR" scrub "$WORK/contract-leak.pdf" -o "$WORK/scrub-page2.pdf" \
+    --term "PROJECT BLUEBIRD" --pages 2
+"$SCOUR" text "$WORK/scrub-page2.pdf" --page 1 >"$WORK/scrub-page2-text.txt" 2>&1
+contains "$WORK/scrub-page2-text.txt" "PROJECT BLUEBIRD" "page 2 scrub does not touch page 1"
+
+expect_status 1 "scrub --pages 2 --pii removes page 2 PII" "$WORK/scrub-pii2.txt" \
+    "$SCOUR" scrub "$WORK/contract-leak.pdf" -o "$WORK/scrub-pii2.pdf" --pii --pages 2
+"$SCOUR" text "$WORK/scrub-pii2.pdf" --page 2 >"$WORK/scrub-pii2-text.txt" 2>&1
+missing "$WORK/scrub-pii2-text.txt" "123-45-6789" "page 2 PII removed"
+"$SCOUR" text "$WORK/scrub-pii2.pdf" --page 1 >"$WORK/scrub-pii2-page1.txt" 2>&1
+contains "$WORK/scrub-pii2-page1.txt" "alice@example.com" "page 2 PII scrub leaves page 1"
+
+expect_status 2 "scrub empty page list" "$WORK/scrub-pages-none.txt" \
+    "$SCOUR" scrub "$WORK/contract-leak.pdf" -o "$WORK/scrub-none.pdf" \
+    --term "PROJECT BLUEBIRD" --pages 99
+expect_status 2 "verify empty page list" "$WORK/verify-pages-none.txt" \
+    "$SCOUR" verify "$WORK/contract-leak.pdf" --term "PROJECT BLUEBIRD" --pages 99
+expect_status 2 "verify without targets" "$WORK/verify-no-targets.txt" \
+    "$SCOUR" verify "$WORK/contract-leak.pdf"
+
 # A painted cover is not a redaction: verify must fail on a file that only hides
 # its text under a rectangle.
 expect_status 1 "verify catches painted-over text" "$WORK/verify-hidden.txt" \
@@ -211,15 +239,16 @@ contains "$WORK/tiny.txt" "terminal is 40" "tui reports its terminal size"
 missing "$WORK/tiny.txt" "FINDINGS" "tui does not draw a broken frame"
 
 # --no-color and NO_COLOR drop SGR colour but keep the frame, and `m` toggles
-# the same mode at runtime. The default frame is still coloured.
+# the same mode at runtime. The default frame is still coloured. Unset a
+# caller-provided NO_COLOR so the default-colour assertions stay hermetic.
 "$SCOUR" tui "$WORK/contract-leak.pdf" --dump 108x34 --ansi --no-color >"$WORK/mono.txt" 2>&1
 missing "$WORK/mono.txt" "38;2;" "--no-color drops colour"
 contains "$WORK/mono.txt" "FINDINGS" "monochrome frame is complete"
 NO_COLOR=1 "$SCOUR" tui "$WORK/contract-leak.pdf" --dump 108x34 --ansi >"$WORK/mono-env.txt" 2>&1
 missing "$WORK/mono-env.txt" "38;2;" "NO_COLOR drops colour"
-"$SCOUR" tui "$WORK/contract-leak.pdf" --dump 108x34 --ansi --keys 'm' >"$WORK/mono-key.txt" 2>&1
+env -u NO_COLOR "$SCOUR" tui "$WORK/contract-leak.pdf" --dump 108x34 --ansi --keys 'm' >"$WORK/mono-key.txt" 2>&1
 missing "$WORK/mono-key.txt" "38;2;" "m toggles monochrome"
-"$SCOUR" tui "$WORK/contract-leak.pdf" --dump 108x34 --ansi >"$WORK/colour.txt" 2>&1
+env -u NO_COLOR "$SCOUR" tui "$WORK/contract-leak.pdf" --dump 108x34 --ansi >"$WORK/colour.txt" 2>&1
 contains "$WORK/colour.txt" "38;2;" "colour is the default"
 
 # The full-screen finding scrolls: a long body is reachable, and the footer
